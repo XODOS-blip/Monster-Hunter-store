@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monster Hunter Store</title>
+<style>
+:root{--bg:#e9e4d6;--card:#fbf8ef;--ink:#23291f;--verde:#35543b;--oro:#b8862f;--linea:#cfc6ae}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1b211b;--card:#252d25;--ink:#ece6d4;--verde:#8fb58a;--oro:#dbac55;--linea:#414b3f}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,serif}
+header{display:flex;gap:12px;align-items:center;padding:14px 20px;border-bottom:4px double var(--oro);background:var(--card)}
+#logo{width:52px;height:52px;border-radius:50%;border:2px solid var(--oro);display:grid;place-items:center;overflow:hidden;font-weight:bold;color:var(--verde)}
+#logo img,.icono img{width:100%;height:100%;object-fit:cover}
+h1{font-size:1.3rem;color:var(--verde);flex:1}
+button,.btn{font:inherit;cursor:pointer;background:var(--verde);color:var(--card);border:0;border-radius:6px;padding:9px 16px}
+main{max-width:1100px;margin:auto;padding:20px}
+input,textarea{width:100%;font:inherit;padding:9px;border:1px solid var(--linea);border-radius:6px;background:var(--card);color:var(--ink)}
+.lista{display:grid;gap:12px;margin-top:16px}
+.app{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--linea);border-radius:10px;padding:12px;color:inherit;text-align:left}
+.icono{width:64px;height:64px;flex:none;border-radius:14px;overflow:hidden;background:var(--verde);color:var(--card);display:grid;place-items:center;font-size:1.6rem}
+.app small{display:block;opacity:.75}
+/* Vista PC: cuadros grandes */
+body.pc .lista{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+body.pc .app{flex-direction:column;text-align:center;padding:22px}
+body.pc .icono{width:110px;height:110px}
+.shots{display:flex;gap:10px;overflow-x:auto;margin:14px 0}
+.shots img{height:240px;border-radius:8px}
+.fila{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+form{display:grid;gap:10px;background:var(--card);padding:16px;border-radius:10px;border:1px solid var(--linea)}
+a.btn{text-decoration:none}
+.com{border-top:1px solid var(--linea);padding:8px 0;overflow-wrap:anywhere}
+h2,h3{margin:12px 0 6px;color:var(--verde)}
+</style>
+</head>
+<body>
+<header>
+  <div id="logo">MH</div>
+  <h1>Monster Hunter Store</h1>
+  <button id="bAdmin">Admin</button>
+</header>
+<main id="m"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// PEGA AQUÍ TUS DATOS DE SUPABASE
+const URL_SUPABASE = "https://kapwarbjpaanljrfolcz.supabase.co";
+const CLAVE_PUBLICA = "sb_publishable_GjqCnQcVmPadxolslaZkmg_jDDgi5Zi";
+const LOGO = ""; // por ejemplo "logo.png"
+
+if (LOGO) document.getElementById('logo').innerHTML = `<img src="${LOGO}" alt="Logo">`;
+document.body.classList.toggle('pc', !/Android|iPhone|iPad/i.test(navigator.userAgent) && matchMedia('(pointer:fine)').matches);
+
+const m = document.getElementById('m'), bAdmin = document.getElementById('bAdmin');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+let db, apps = [], admin = false;
+let equipo = Math.random().toString(36).slice(2) + Date.now();
+try { equipo = localStorage.getItem('equipo') || equipo; localStorage.setItem('equipo', equipo); } catch {}
+
+const icono = a => `<span class="icono">${a.icono?`<img src="${esc(a.icono)}" alt="">`:esc(a.nombre[0])}</span>`;
+const likes = a => a.likes[0]?.count || 0;
+
+async function cargar(){
+  const {data, error} = await db.from('apps').select('*, likes(count), comentarios(*)').order('id', {ascending:false});
+  if (error) { m.textContent = 'No se pudo cargar: ' + error.message; return false; }
+  apps = data; return true;
+}
+async function verInicio(){ if (await cargar()) inicio(); }
+async function verApp(id){
+  if (!await cargar()) return;
+  const a = apps.find(x => x.id === id); a ? detalle(a) : inicio();
+}
+
+function inicio(){
+  m.innerHTML = `<input id="buscar" placeholder="Buscar aplicación">
+  ${admin?'<div class="fila"><button id="nueva">Publicar aplicación</button></div>':''}
+  <div class="lista"></div>`;
+  const pintar = q => {
+    const l = m.querySelector('.lista');
+    l.innerHTML = apps.filter(a => a.nombre.toLowerCase().includes(q.toLowerCase())).map(a =>
+      `<button class="app" data-id="${a.id}">${icono(a)}<span><b>${esc(a.nombre)}</b><small>♥ ${likes(a)}</small></span></button>`).join('') || 'Todavía no hay aplicaciones para mostrar.';
+    l.querySelectorAll('.app').forEach(b => b.onclick = () => verApp(+b.dataset.id));
+  };
+  pintar('');
+  m.querySelector('#buscar').oninput = e => pintar(e.target.value);
+  if (admin) m.querySelector('#nueva').onclick = () => formulario();
+}
+
+function detalle(a){
+  m.innerHTML = `<button id="volver">Volver</button>
+  <div class="fila">${icono(a)}<h2>${esc(a.nombre)}</h2></div>
+  <p>${esc(a.info)}</p>
+  <div class="shots">${(a.capturas||[]).map(u=>`<img src="${esc(u)}" alt="Captura">`).join('')}</div>
+  <div class="fila"><a class="btn" id="bajar" target="_blank" rel="noopener">Descargar</a><button id="like">♥ ${likes(a)}</button>
+  ${admin?'<button id="editar">Editar</button><button id="borrar">Borrar</button>':''}</div>
+  <h3>Comentarios</h3>
+  <form id="fc"><input name="n" placeholder="Tu nombre" required maxlength="30"><textarea name="t" placeholder="Tu comentario" required maxlength="500"></textarea><button>Publicar comentario</button></form>
+  ${a.comentarios.sort((x,y)=>y.id-x.id).map(c=>`<div class="com"><b>${esc(c.nombre)}</b><br>${esc(c.texto)} ${admin?`<button data-c="${c.id}">Borrar comentario</button>`:''}</div>`).join('')}`;
+  if (/^https?:\/\//i.test(a.link)) m.querySelector('#bajar').href = a.link;
+  m.querySelector('#volver').onclick = verInicio;
+  m.querySelector('#like').onclick = async () => {
+    const {error} = await db.from('likes').insert({app_id:a.id, equipo});
+    if (error && error.code !== '23505') alert(error.message);
+    verApp(a.id);
+  };
+  m.querySelector('#fc').onsubmit = async e => {
+    e.preventDefault(); const f = e.target;
+    const {error} = await db.from('comentarios').insert({app_id:a.id, nombre:f.n.value, texto:f.t.value});
+    error ? alert(error.message) : verApp(a.id);
+  };
+  m.querySelectorAll('[data-c]').forEach(b => b.onclick = async () => {
+    const {error} = await db.from('comentarios').delete().eq('id', b.dataset.c);
+    error ? alert(error.message) : verApp(a.id);
+  });
+  if (!admin) return;
+  m.querySelector('#editar').onclick = () => formulario(a);
+  m.querySelector('#borrar').onclick = async () => {
+    if (!confirm('¿Borrar esta aplicación?')) return;
+    const {error} = await db.from('apps').delete().eq('id', a.id);
+    error ? alert(error.message) : verInicio();
+  };
+}
+
+function formulario(a){
+  m.innerHTML = `<button id="volver">Volver</button><h2>${a?'Editar':'Publicar'} aplicación</h2>
+  <form id="fa">
+    <label>Nombre<input name="nombre" required></label>
+    <label>Información<textarea name="info" required></textarea></label>
+    <label>Enlace del icono<input type="url" name="icono"></label>
+    <label>Enlaces de capturas (uno por línea)<textarea name="capturas"></textarea></label>
+    <label>Enlace de descarga<input type="url" name="link" pattern="https?://.+" required></label>
+    <button>Guardar aplicación</button>
+  </form>`;
+  const f = m.querySelector('#fa');
+  if (a) { for (const k of ['nombre','info','icono','link']) f[k].value = a[k] || ''; f.capturas.value = (a.capturas||[]).join('\n'); }
+  m.querySelector('#volver').onclick = verInicio;
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const fila = {nombre:f.nombre.value, info:f.info.value, icono:f.icono.value, link:f.link.value,
+      capturas:f.capturas.value.split('\n').map(x=>x.trim()).filter(Boolean)};
+    const {error} = a ? await db.from('apps').update(fila).eq('id', a.id) : await db.from('apps').insert(fila);
+    error ? alert(error.message) : verInicio();
+  };
+}
+
+function entrar(){
+  m.innerHTML = `<button id="volver">Volver</button><h2>Entrar como administrador</h2>
+  <form id="fl"><input type="email" name="c" placeholder="Correo" required><input type="password" name="p" placeholder="Contraseña" required><button>Entrar</button></form>`;
+  m.querySelector('#volver').onclick = verInicio;
+  m.querySelector('#fl').onsubmit = async e => {
+    e.preventDefault(); const f = e.target;
+    const {error} = await db.auth.signInWithPassword({email:f.c.value, password:f.p.value});
+    if (error) return alert('No se pudo entrar: ' + error.message);
+    await revisarAdmin();
+    if (!admin) alert('Esta cuenta no es administradora.');
+    verInicio();
+  };
+}
+
+async function revisarAdmin(){
+  const {data:{session}} = await db.auth.getSession();
+  admin = false;
+  if (session) {
+    const {data} = await db.from('admins').select('user_id').eq('user_id', session.user.id);
+    admin = !!data?.length;
+  }
+  bAdmin.textContent = session ? 'Salir' : 'Admin';
+  bAdmin.onclick = session ? async () => { await db.auth.signOut(); await revisarAdmin(); verInicio(); } : entrar;
+}
+
+if (!URL_SUPABASE) m.textContent = 'Falta pegar la URL y la clave pública de Supabase en index.html.';
+else { db = supabase.createClient(URL_SUPABASE, CLAVE_PUBLICA); revisarAdmin().then(verInicio); }
+</script>
+</body>
+</html>
