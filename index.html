@@ -57,6 +57,13 @@ let equipo = Math.random().toString(36).slice(2) + Date.now();
 try { equipo = localStorage.getItem('equipo') || equipo; localStorage.setItem('equipo', equipo); } catch {}
 
 const icono = a => `<span class="icono">${a.icono?`<img src="${esc(a.icono)}" alt="">`:esc(a.nombre[0])}</span>`;
+const web = u => /^https?:\/\//i.test(u || '');
+async function subirImagen(file){
+  const ruta = Date.now() + '-' + Math.random().toString(36).slice(2) + '.' + file.name.split('.').pop().replace(/\W/g,'');
+  const {error} = await db.storage.from('mh-imagenes').upload(ruta, file);
+  if (error) throw error;
+  return db.storage.from('mh-imagenes').getPublicUrl(ruta).data.publicUrl;
+}
 const likes = a => a.likes[0]?.count || 0;
 
 async function cargar(){
@@ -90,12 +97,11 @@ function detalle(a){
   <div class="fila">${icono(a)}<h2>${esc(a.nombre)}</h2></div>
   <p>${esc(a.info)}</p>
   <div class="shots">${(a.capturas||[]).map(u=>`<img src="${esc(u)}" alt="Captura">`).join('')}</div>
-  <div class="fila"><a class="btn" id="bajar" target="_blank" rel="noopener">Descargar</a><button id="like">♥ ${likes(a)}</button>
+  <div class="fila">${web(a.link)?`<a class="btn" href="${esc(a.link)}" target="_blank" rel="noopener">Descargar APK</a>`:''}${web(a.zip)?`<a class="btn" href="${esc(a.zip)}" target="_blank" rel="noopener">Descargar ZIP</a>`:''}<button id="like">♥ ${likes(a)}</button>
   ${admin?'<button id="editar">Editar</button><button id="borrar">Borrar</button>':''}</div>
   <h3>Comentarios</h3>
   <form id="fc"><input name="n" placeholder="Tu nombre" required maxlength="30"><textarea name="t" placeholder="Tu comentario" required maxlength="500"></textarea><button>Publicar comentario</button></form>
   ${a.comentarios.sort((x,y)=>y.id-x.id).map(c=>`<div class="com"><b>${esc(c.nombre)}</b><br>${esc(c.texto)} ${admin?`<button data-c="${c.id}">Borrar comentario</button>`:''}</div>`).join('')}`;
-  if (/^https?:\/\//i.test(a.link)) m.querySelector('#bajar').href = a.link;
   m.querySelector('#volver').onclick = verInicio;
   m.querySelector('#like').onclick = async () => {
     const {error} = await db.from('likes').insert({app_id:a.id, equipo});
@@ -125,20 +131,28 @@ function formulario(a){
   <form id="fa">
     <label>Nombre<input name="nombre" required></label>
     <label>Información<textarea name="info" required></textarea></label>
-    <label>Enlace del icono<input type="url" name="icono"></label>
-    <label>Enlaces de capturas (uno por línea)<textarea name="capturas"></textarea></label>
-    <label>Enlace de descarga<input type="url" name="link" pattern="https?://.+" required></label>
+    <label>Enlace de la portada<input type="url" name="icono"></label>
+    <label>Subir capturas<input type="file" name="fotos" accept="image/*" multiple></label>
+    <label>Capturas guardadas o por enlace (uno por línea)<textarea name="capturas"></textarea></label>
+    <label>Enlace del APK u otro archivo<input type="url" name="link" pattern="https?://.+"></label>
+    <label>Enlace del ZIP<input type="url" name="zip" pattern="https?://.+"></label>
     <button>Guardar aplicación</button>
   </form>`;
   const f = m.querySelector('#fa');
-  if (a) { for (const k of ['nombre','info','icono','link']) f[k].value = a[k] || ''; f.capturas.value = (a.capturas||[]).join('\n'); }
+  if (a) { for (const k of ['nombre','info','icono','link','zip']) f[k].value = a[k] || ''; f.capturas.value = (a.capturas||[]).join('\n'); }
   m.querySelector('#volver').onclick = verInicio;
   f.onsubmit = async e => {
     e.preventDefault();
-    const fila = {nombre:f.nombre.value, info:f.info.value, icono:f.icono.value, link:f.link.value,
-      capturas:f.capturas.value.split('\n').map(x=>x.trim()).filter(Boolean)};
+    if (!f.link.value && !f.zip.value) return alert('Pega al menos un enlace de descarga.');
+    const boton = f.querySelector('button'); boton.disabled = true;
+    let subidas;
+    try { subidas = await Promise.all([...f.fotos.files].map(subirImagen)); }
+    catch (err) { boton.disabled = false; return alert('No se pudo subir la captura: ' + err.message); }
+    const fila = {nombre:f.nombre.value, info:f.info.value, icono:f.icono.value, link:f.link.value, zip:f.zip.value,
+      capturas:f.capturas.value.split('\n').map(x=>x.trim()).filter(Boolean).concat(subidas)};
     const {error} = a ? await db.from('apps').update(fila).eq('id', a.id) : await db.from('apps').insert(fila);
-    error ? alert(error.message) : verInicio();
+    if (error) { boton.disabled = false; return alert(error.message); }
+    verInicio();
   };
 }
 
