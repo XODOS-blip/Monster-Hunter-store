@@ -25,7 +25,12 @@ body.pc .lista{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
 body.pc .app{flex-direction:column;text-align:center;padding:22px}
 body.pc .icono{width:110px;height:110px}
 .shots{display:flex;gap:10px;overflow-x:auto;margin:14px 0}
-.shots img{height:240px;border-radius:8px}
+.shots img,.shots video,.shots iframe{height:240px;border-radius:8px;border:0;flex:none;max-width:100%}
+.shots iframe{width:360px}
+select{font:inherit;padding:9px;border-radius:6px;width:100%;margin-top:10px}
+#ad{position:fixed;inset:0;background:#000e;display:grid;place-content:center;gap:10px;padding:16px;z-index:9}
+#ad video,#ad iframe{width:min(90vw,640px);max-height:70vh;aspect-ratio:16/9;border:0}
+#ad p{color:#fff;text-align:center}
 .fila{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
 form{display:grid;gap:10px;background:var(--card);padding:16px;border-radius:10px;border:1px solid var(--linea)}
 a.btn{text-decoration:none}
@@ -57,7 +62,27 @@ let equipo = Math.random().toString(36).slice(2) + Date.now();
 try { equipo = localStorage.getItem('equipo') || equipo; localStorage.setItem('equipo', equipo); } catch {}
 
 const icono = a => `<span class="icono">${a.icono?`<img src="${esc(a.icono)}" alt="">`:esc(a.nombre[0])}</span>`;
-const web = u => /^https?:\/\//i.test(u || '');
+const web = u => /^[a-z][a-z0-9+.-]*:/i.test(u || '') && !/^(javascript|data|vbscript):/i.test(u);
+const yt = u => (u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{11})/)||[])[1];
+function medio(u, extra='controls'){
+  if (!web(u)) return '';
+  if (yt(u)) return `<iframe src="https://www.youtube.com/embed/${yt(u)}" allowfullscreen></iframe>`;
+  if (/\.(mp4|webm|ogv|mov|m4v|mkv|3gp)(\?|$)/i.test(u)) return `<video src="${esc(u)}" ${extra} playsinline></video>`;
+  if (/\.(png|jpe?g|gif|webp|avif|bmp|svg)(\?|$)/i.test(u)) return `<img src="${esc(u)}" alt="Captura">`;
+  return `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">Abrir enlace</a>`;
+}
+const boton = (u,t) => web(u)?`<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`:'';
+const lineas = t => t.split('\n').map(x=>x.trim()).filter(Boolean);
+async function anuncio(){
+  const {data} = await db.from('anuncios').select('*').eq('activo', true);
+  if (!data?.length || document.getElementById('ad')) return;
+  const a = data[Math.floor(Math.random()*data.length)], d = document.createElement('div');
+  d.id = 'ad';
+  d.innerHTML = `<p>Anuncio: ${esc(a.titulo)}</p>${medio(a.video,'autoplay muted controls')}<div class="fila">${boton(a.link,'Ver más')}<button disabled>Espera 5 s</button></div>`;
+  document.body.append(d);
+  const b = d.querySelector('button'); b.onclick = () => d.remove();
+  setTimeout(() => { b.disabled = false; b.textContent = 'Cerrar anuncio'; }, 5000);
+}
 async function subirImagen(file){
   const ruta = Date.now() + '-' + Math.random().toString(36).slice(2) + '.' + file.name.split('.').pop().replace(/\W/g,'');
   const {error} = await db.storage.from('mh-imagenes').upload(ruta, file);
@@ -79,25 +104,29 @@ async function verApp(id){
 
 function inicio(){
   m.innerHTML = `<input id="buscar" placeholder="Buscar aplicación">
-  ${admin?'<div class="fila"><button id="nueva">Publicar aplicación</button></div>':''}
+  ${admin?'<div class="fila"><button id="nueva">Publicar aplicación</button><button id="ads">Anuncios en video</button></div>':''}
+  <select id="cat"><option value="">Todas las categorías</option>${[...new Set(apps.map(a=>a.categoria).filter(Boolean))].map(c=>`<option>${esc(c)}</option>`).join('')}</select>
   <div class="lista"></div>`;
   const pintar = q => {
     const l = m.querySelector('.lista');
-    l.innerHTML = apps.filter(a => a.nombre.toLowerCase().includes(q.toLowerCase())).map(a =>
-      `<button class="app" data-id="${a.id}">${icono(a)}<span><b>${esc(a.nombre)}</b><small>♥ ${likes(a)}</small></span></button>`).join('') || 'Todavía no hay aplicaciones para mostrar.';
-    l.querySelectorAll('.app').forEach(b => b.onclick = () => verApp(+b.dataset.id));
+    l.innerHTML = apps.filter(a => a.nombre.toLowerCase().includes(q.toLowerCase()) && (!m.querySelector('#cat').value || a.categoria === m.querySelector('#cat').value)).sort((x,y)=>y.destacado-x.destacado).map(a =>
+      `<button class="app" data-id="${a.id}">${icono(a)}<span><b>${a.destacado?'★ ':''}${esc(a.nombre)}</b><small>♥ ${likes(a)}</small></span></button>`).join('') || 'Todavía no hay aplicaciones para mostrar.';
+    l.querySelectorAll('.app').forEach(b => b.onclick = async () => { await verApp(+b.dataset.id); anuncio(); });
   };
   pintar('');
   m.querySelector('#buscar').oninput = e => pintar(e.target.value);
+  m.querySelector('#cat').onchange = () => pintar(m.querySelector('#buscar').value);
+  if (admin) m.querySelector('#ads').onclick = anuncios;
   if (admin) m.querySelector('#nueva').onclick = () => formulario();
 }
 
 function detalle(a){
   m.innerHTML = `<button id="volver">Volver</button>
   <div class="fila">${icono(a)}<h2>${esc(a.nombre)}</h2></div>
+  <p><small>${esc([a.categoria, a.version && 'Versión '+a.version].filter(Boolean).join(' · '))}</small></p>
   <p>${esc(a.info)}</p>
-  <div class="shots">${(a.capturas||[]).map(u=>`<img src="${esc(u)}" alt="Captura">`).join('')}</div>
-  <div class="fila">${web(a.link)?`<a class="btn" href="${esc(a.link)}" target="_blank" rel="noopener">Descargar APK</a>`:''}${web(a.zip)?`<a class="btn" href="${esc(a.zip)}" target="_blank" rel="noopener">Descargar ZIP</a>`:''}<button id="like">♥ ${likes(a)}</button>
+  <div class="shots">${(a.capturas||[]).map(u=>medio(u)).join('')}</div>
+  <div class="fila">${boton(a.link,'Descargar archivo')}${boton(a.zip,'Descargar ZIP')}${(a.enlaces||[]).map((u,n)=>boton(u,'Enlace '+(n+1))).join('')}<button id="like">♥ ${likes(a)}</button>
   ${admin?'<button id="editar">Editar</button><button id="borrar">Borrar</button>':''}</div>
   <h3>Comentarios</h3>
   <form id="fc"><input name="n" placeholder="Tu nombre" required maxlength="30"><textarea name="t" placeholder="Tu comentario" required maxlength="500"></textarea><button>Publicar comentario</button></form>
@@ -131,29 +160,61 @@ function formulario(a){
   <form id="fa">
     <label>Nombre<input name="nombre" required></label>
     <label>Información<textarea name="info" required></textarea></label>
-    <label>Enlace de la portada<input type="url" name="icono"></label>
-    <label>Subir capturas<input type="file" name="fotos" accept="image/*" multiple></label>
-    <label>Capturas guardadas o por enlace (uno por línea)<textarea name="capturas"></textarea></label>
-    <label>Enlace del APK u otro archivo<input type="url" name="link" pattern="https?://.+"></label>
-    <label>Enlace del ZIP<input type="url" name="zip" pattern="https?://.+"></label>
+    <label>Categoría<input name="categoria"></label>
+    <label>Versión<input name="version"></label>
+    <label><input type="checkbox" name="destacado" style="width:auto"> Destacado</label>
+    <label>Subir portada (imagen)<input type="file" name="portada" accept="image/*"></label>
+    <label>O enlace de la portada<input type="url" name="icono"></label>
+    <label>Subir capturas o videos<input type="file" name="fotos" multiple></label>
+    <label>Capturas y videos por enlace, también YouTube (uno por línea)<textarea name="capturas"></textarea></label>
+    <label>Subir archivo de descarga (cualquier tipo, máx. 50 MB)<input type="file" name="archivo"></label>
+    <label>O enlace del archivo<input name="link"></label>
+    <label>Enlace del ZIP<input name="zip"></label>
+    <label>Otros enlaces (uno por línea)<textarea name="enlaces"></textarea></label>
     <button>Guardar aplicación</button>
   </form>`;
   const f = m.querySelector('#fa');
-  if (a) { for (const k of ['nombre','info','icono','link','zip']) f[k].value = a[k] || ''; f.capturas.value = (a.capturas||[]).join('\n'); }
+  if (a) { for (const k of ['nombre','info','icono','link','zip','categoria','version']) f[k].value = a[k] || ''; f.capturas.value = (a.capturas||[]).join('\n'); f.enlaces.value = (a.enlaces||[]).join('\n'); f.destacado.checked = a.destacado; }
   m.querySelector('#volver').onclick = verInicio;
   f.onsubmit = async e => {
     e.preventDefault();
-    if (!f.link.value && !f.zip.value) return alert('Pega al menos un enlace de descarga.');
+    if (!f.link.value && !f.zip.value && !f.archivo.files[0] && !f.enlaces.value.trim()) return alert('Agrega al menos un archivo o enlace de descarga.');
     const boton = f.querySelector('button'); boton.disabled = true;
-    let subidas;
-    try { subidas = await Promise.all([...f.fotos.files].map(subirImagen)); }
-    catch (err) { boton.disabled = false; return alert('No se pudo subir la captura: ' + err.message); }
-    const fila = {nombre:f.nombre.value, info:f.info.value, icono:f.icono.value, link:f.link.value, zip:f.zip.value,
-      capturas:f.capturas.value.split('\n').map(x=>x.trim()).filter(Boolean).concat(subidas)};
+    let subidas, portada = f.icono.value, link = f.link.value;
+    try { if (f.portada.files[0]) portada = await subirImagen(f.portada.files[0]);
+      if (f.archivo.files[0]) link = await subirImagen(f.archivo.files[0]);
+      subidas = await Promise.all([...f.fotos.files].map(subirImagen)); }
+    catch (err) { boton.disabled = false; return alert('No se pudo subir el archivo: ' + err.message); }
+    const fila = {nombre:f.nombre.value, info:f.info.value, icono:portada, link, categoria:f.categoria.value.trim(), version:f.version.value.trim(), destacado:f.destacado.checked, enlaces:lineas(f.enlaces.value), zip:f.zip.value,
+      capturas:lineas(f.capturas.value).concat(subidas)};
     const {error} = a ? await db.from('apps').update(fila).eq('id', a.id) : await db.from('apps').insert(fila);
     if (error) { boton.disabled = false; return alert(error.message); }
     verInicio();
   };
+}
+
+async function anuncios(){
+  if (!admin) return;
+  const {data, error} = await db.from('anuncios').select('*').order('id', {ascending:false});
+  if (error) return alert(error.message);
+  m.innerHTML = `<button id="volver">Volver</button><h2>Anuncios en video</h2>
+  <form id="fv"><input name="titulo" placeholder="Título" required><label>Subir video (máx. 50 MB)<input type="file" name="archivo" accept="video/*"></label><input type="url" name="video" placeholder="O enlace del video (MP4 o YouTube)"><input name="link" placeholder="Enlace al tocar Ver más (opcional)"><button>Publicar anuncio</button></form>
+  ${data.map(a=>`<div class="com"><b>${esc(a.titulo)}</b> (${a.activo?'activo':'pausado'}) <button data-p="${a.id}">${a.activo?'Pausar':'Activar'}</button> <button data-b="${a.id}">Borrar</button></div>`).join('')}`;
+  m.querySelector('#volver').onclick = verInicio;
+  const listo = ({error}) => error ? alert(error.message) : anuncios();
+  m.querySelector('#fv').onsubmit = async e => {
+    e.preventDefault(); const f = e.target, b = f.querySelector('button');
+    if (!f.archivo.files[0] && !f.video.value) return alert('Sube un video o pega su enlace.');
+    b.disabled = true;
+    try {
+      const video = f.archivo.files[0] ? await subirImagen(f.archivo.files[0]) : f.video.value;
+      const r = await db.from('anuncios').insert({titulo:f.titulo.value, video, link:f.link.value});
+      if (r.error) throw r.error;
+      anuncios();
+    } catch (err) { b.disabled = false; alert(err.message); }
+  };
+  m.querySelectorAll('[data-p]').forEach(b => b.onclick = async () => listo(await db.from('anuncios').update({activo:!data.find(a=>a.id==b.dataset.p).activo}).eq('id', b.dataset.p)));
+  m.querySelectorAll('[data-b]').forEach(b => b.onclick = async () => confirm('¿Borrar este anuncio?') && listo(await db.from('anuncios').delete().eq('id', b.dataset.b)));
 }
 
 function entrar(){
